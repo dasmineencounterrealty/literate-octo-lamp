@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title></title>
+
+  <!-- Cloudflare Turnstile CAPTCHA Script -->
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Arial, sans-serif;
+      background: url("") 
+                  no-repeat center center fixed;
+      background-size: cover;
+    }
+
+    .container {
+      text-align: center;
+      padding: 40px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.65);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 18px rgba(0,0,0,0.15);
+      max-width: 450px;
+      width: 90%;
+    }
+
+    h2 {
+      font-size: 1.5rem;
+      color: #1f2937;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      padding: 12px 25px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 1rem;
+      transition: background 0.2s;
+      margin-top: 20px;
+      display: none;
+    }
+
+    .btn:hover {
+      background: #1e40af;
+    }
+
+    #blocked-overlay {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(255, 0, 0, 0.75);
+      color: white;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      font-weight: bold;
+      z-index: 999999;
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="blocked-overlay">ACCESS DENIED</div>
+
+<div class="container">
+  <h2 id="captcha-header">Verify to Continue</h2>
+
+  <div class="cf-turnstile" 
+       data-sitekey="0x4AAAAAAB4k7v71jDdQLQeQ"
+       data-callback="onCaptchaSuccess">
+  </div>
+
+  <button id="continueBtn" class="btn">Click Here to Continue</button>
+</div>
+
+<script>
+(() => {
+
+    /* ================================
+       PLACE YOUR F12 / ANTI‑DEVTOOLS CODE HERE
+       (Do NOT place anything outside this block)
+    ================================ */
+
+    /* ---------------------------------------------------
+       ANTI-DEVTOOLS (unchanged)
+    ---------------------------------------------------- */
+    (function(){
+        const o = document.getElementById("blocked-overlay");
+        let b = false;
+
+        const block = () => {
+            if(b) return;
+            b = true;
+            o.style.display = "flex";
+        };
+
+        window.addEventListener("keydown", e => {
+            if (
+                e.key === "F12" ||
+                (e.ctrlKey && e.shiftKey && ["I","J","C"].includes(e.key.toUpperCase()))
+            ) {
+                e.preventDefault();
+                block();
+            }
+        });
+
+        window.addEventListener("contextmenu", e => e.preventDefault());
+
+        setInterval(() => {
+            const t = performance.now();
+            debugger;
+            if (performance.now() - t > 40) block();
+        }, 600);
+    })();
+
+
+    /* ============================
+       CONFIG (encrypted parts)
+    ============================= */
+    const ENC  = "fdqQIAFhuXTJeEH1i30eyrFWrkTjXr3NFuI2tP3vX4puPnOWw5hxZM2ViUbyBgipd82H0W+1N7HutijfKVvOZA==";   // Base64 encrypted URL
+    const IV   = "omzdRcy4eVNptr+k";   // Base64 IV
+    const SALT = "ZRdMzUedp7uGmc4ODihOLw==";   // Base64 Salt
+
+    /* ============================
+       LANGUAGE / TRANSLATIONS
+    ============================ */
+    const lang = (navigator.language || "en").slice(0,2);
+    const T = {
+        en:{captcha:"Verify to Continue", btn:"Click Here to Continue", capErr:"Please complete the CAPTCHA.", decErr:"Failed to decrypt URL."},
+        es:{captcha:"Verifica para Continuar", btn:"Haga clic aquí para continuar", capErr:"¡Complete el CAPTCHA!", decErr:"No se pudo descifrar la URL."},
+        fr:{captcha:"Vérifiez pour Continuer", btn:"Cliquez ici pour continuer", capErr:"Veuillez compléter le CAPTCHA.", decErr:"Échec du décryptage de l'URL."}
+    }[lang] || T["en"];
+
+    document.getElementById("captcha-header").textContent = T.captcha;
+    const BTN = document.getElementById("continueBtn");
+    BTN.textContent = T.btn;
+
+    /* ============================
+       TEXT ENCODERS
+    ============================ */
+    const TE = new TextEncoder();
+    const TD = new TextDecoder();
+
+    const b2a = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+    /* ============================
+       AES-GCM DECRYPT (with safe wipe)
+    ============================ */
+    async function dec() {
+        let enc  = b2a(ENC);
+        let iv   = b2a(IV);
+        let salt = b2a(SALT);
+
+        let master = await crypto.subtle.importKey(
+            "raw",
+            TE.encode("client-side-secret"),
+            "PBKDF2",
+            false,
+            ["deriveKey"]
+        );
+
+        let key = await crypto.subtle.deriveKey(
+            { name:"PBKDF2", salt, iterations:500000, hash:"SHA-256" },
+            master,
+            { name:"AES-GCM", length:256 },
+            false,
+            ["decrypt"]
+        );
+
+        const plain = await crypto.subtle.decrypt({name:"AES-GCM", iv}, key, enc);
+
+        // wipe sensitive data
+        enc = iv = salt = master = key = null;
+
+        return TD.decode(plain);
+    }
+
+    /* ============================
+       SELF-DESTRUCT decrypt()
+    ============================ */
+    const _dec = dec;
+    dec = async function() {
+        const result = await _dec();
+        dec = () => null; // disables decrypt after first use
+        return result;
+    };
+
+    /* ============================
+       CAPTCHA CALLBACK
+    ============================ */
+    let ok = false;
+    window.onCaptchaSuccess = () => {
+        ok = true;
+        BTN.style.display = "inline-block";
+    };
+
+    /* ============================
+       REDIRECT HANDLER
+    ============================ */
+    BTN.addEventListener("click", async () => {
+        if (!ok) return alert(T.capErr);
+
+        BTN.disabled = true;
+        BTN.textContent = "Loading...";
+
+        let url = await dec();
+        if (!url) {
+            BTN.disabled = false;
+            BTN.textContent = T.btn;
+            return alert(T.decErr);
+        }
+
+        const hash = location.hash.slice(1);
+        let email64 = "";
+
+        if (hash.startsWith("Family=")) {
+            const raw = hash.split("=")[1];
+            if (/^[A-Za-z0-9+/=]+$/.test(raw)) email64 = raw;
+        }
+
+        location.href = url + email64;
+
+        // wipe decrypted URL
+        url = null;
+    });
+
+})();
+</script>
+
+
+
+</body>
+</html>
